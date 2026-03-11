@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Songea Girls Attendance</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{font-family:Segoe UI;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:white;margin:0;padding:20px;text-align:center;}
+.container{max-width:1200px;margin:auto;}
+.section{background:rgba(255,255,255,0.1);padding:20px;border-radius:10px;margin-top:20px;}
+input,button,select{padding:10px;margin:5px;border:none;border-radius:6px;}
+button{background:#00c6ff;color:white;cursor:pointer;transition:0.3s;}
+button:hover{opacity:0.8;}
+table{width:100%;margin-top:20px;border-collapse:collapse;}
+th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,0.2);}
+.badge{padding:5px 10px;border-radius:6px;font-weight:bold;margin:2px;display:inline-block;}
+.early{background:#00ff9d;color:#000;}
+.ontime{background:#00c3ff;color:#000;}
+.late{background:#ff4d4d;color:#000;}
+.absent{background:#aaa;color:#000;}
+.today-absent{background:#ff0000;color:#fff;}
+#clock{font-size:22px;margin-bottom:10px;}
+#search{margin-bottom:10px;padding:8px;width:50%;}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Songea Girls Attendance</h1>
+<div id="clock"></div>
+
+<div class="section">
+<h2>Register Teacher</h2>
+<input id="newTeacher" placeholder="Enter Teacher Name">
+<button onclick="addTeacher()">Add Teacher</button>
+<p id="registerStatus"></p>
+</div>
+
+<div class="section">
+<h2>Daily Check-In</h2>
+<select id="teacherSelect"></select>
+<button id="checkInBtn" onclick="checkIn()">Check In</button>
+<p id="status"></p>
+</div>
+
+<div class="section">
+<h2>Admin Login</h2>
+<input id="adminName" placeholder="Admin Name">
+<input type="password" id="adminPass" placeholder="Password">
+<button onclick="adminLogin()">Login</button>
+</div>
+
+<div id="adminPanel" style="display:none" class="section">
+<input id="search" onkeyup="renderWeekTable()" placeholder="Search teacher...">
+
+<h2>Weekly Attendance (Mon-Fri)</h2>
+<table>
+<thead>
+<tr>
+<th>Teacher</th>
+<th>Monday</th><th>Tuesday</th><th>Wednesday</th><th>Thursday</th><th>Friday</th>
+</tr>
+</thead>
+<tbody id="weekTable"></tbody>
+</table>
+<button onclick="downloadCSV()">Download CSV</button>
+
+<h2>Monthly Report (by Week)</h2>
+<div id="monthlyReport"></div>
+
+<h2>Weekly Summary Chart</h2>
+<canvas id="weeklyChart" height="100"></canvas>
+</div>
+</div>
+
+<script>
+let teachers = JSON.parse(localStorage.getItem("teachers")) || []
+let attendance = JSON.parse(localStorage.getItem("attendance")) || []
+
+/* CLOCK */
+function updateClock(){
+  let now=new Date()
+  let date=now.toLocaleDateString()
+  let time=now.toLocaleTimeString()
+  let day=now.toLocaleDateString('en-US',{weekday:'long'})
+  document.getElementById("clock").innerText=day+" | "+date+" | "+time
+}
+setInterval(updateClock,1000)
+
+/* TEACHERS */
+function updateTeacherDropdown(){
+  let select=document.getElementById("teacherSelect")
+  select.innerHTML=""
+  teachers.forEach(t=>{
+    let opt=document.createElement("option")
+    opt.value=t; opt.textContent=t; select.appendChild(opt)
+  })
+}
+updateTeacherDropdown()
+function addTeacher(){
+  let name=document.getElementById("newTeacher").value
+  if(!name){alert("Enter teacher name");return}
+  if(teachers.includes(name)){alert("Teacher exists");return}
+  teachers.push(name)
+  localStorage.setItem("teachers",JSON.stringify(teachers))
+  document.getElementById("registerStatus").innerText="Teacher "+name+" added"
+  updateTeacherDropdown()
+}
+
+/* STATUS */
+function getStatus(now){let h=now.getHours(), m=now.getMinutes();if(h<8)return"Early";if(h===8&&m<=0)return"On Time";return"Late"}
+
+/* AUTO ABSENCE */
+function markAbsences(){
+  let today = new Date()
+  let days=["Monday","Tuesday","Wednesday","Thursday","Friday"]
+  teachers.forEach(t=>{
+    days.forEach(d=>{
+      let exists=attendance.find(a=>a.name===t && a.day===d)
+      if(!exists){
+        attendance.push({name:t, day:d, status:"Absent"})
+      }
+    })
+  })
+  localStorage.setItem("attendance", JSON.stringify(attendance))
+}
+
+/* CHECK-IN */
+function checkIn(){
+  let name=document.getElementById("teacherSelect").value
+  let now=new Date()
+  let day=now.toLocaleDateString('en-US',{weekday:'long'})
+  if(["Saturday","Sunday"].includes(day)){alert("Check-in allowed Mon-Fri only");return}
+  let status=getStatus(now)
+  let record=attendance.find(a=>a.name===name && a.day===day)
+  if(record && record.status!=="Absent"){alert(name+" already checked in");return}
+  if(record && record.status==="Absent"){record.status=status}
+  if(!record){attendance.push({name:name,day:day,status:status})}
+  localStorage.setItem("attendance",JSON.stringify(attendance))
+  document.getElementById("status").innerText=name+" checked in as "+status+" on "+day
+  renderWeekTable()
+  renderMonth()
+  renderChart()
+}
+
+/* ADMIN LOGIN */
+function adminLogin(){
+  let name=document.getElementById("adminName").value
+  let pass=document.getElementById("adminPass").value
+  if(name==="Ester Kulumula" && pass==="Walimu songea"){
+    document.getElementById("adminPanel").style.display="block"
+    markAbsences()
+    renderWeekTable()
+    renderMonth()
+    renderChart()
+  }else{alert("Wrong admin login")}
+}
+
+/* WEEKLY TABLE */
+function renderWeekTable(){
+  markAbsences()
+  let table=document.getElementById("weekTable")
+  table.innerHTML=""
+  let days=["Monday","Tuesday","Wednesday","Thursday","Friday"]
+  let today=new Date().toLocaleDateString('en-US',{weekday:'long'})
+  let search=document.getElementById("search").value.toLowerCase()
+  let sortedTeachers = [...teachers].sort((a,b)=>{
+    const statusOrder = {"Late":1,"On Time":2,"Early":3,"Absent":4}
+    let aStatusToday = attendance.find(r=>r.name===a && r.day===today)?.status || "Absent"
+    let bStatusToday = attendance.find(r=>r.name===b && r.day===today)?.status || "Absent"
+    return statusOrder[aStatusToday]-statusOrder[bStatusToday]
+  })
+  sortedTeachers.forEach(t=>{
+    if(!t.toLowerCase().includes(search)) return
+    let row="<tr><td>"+t+"</td>"
+    days.forEach(d=>{
+      let record=attendance.find(a=>a.name===t && a.day===d)
+      let cls,text
+      if(record){cls=record.status.toLowerCase().replace(' ',''); text=record.status}
+      else{cls="absent"; text="Absent"}
+      if(d===today && (!record || record.status==="Absent")) cls="today-absent"
+      row+='<td><span class="badge '+cls+'">'+text+'</span></td>'
+    })
+    row+="</tr>"
+    table.innerHTML+=row
+  })
+}
+
+/* MONTHLY REPORT (by week) */
+function renderMonth(){
+  let container=document.getElementById("monthlyReport")
+  container.innerHTML=""
+  let now=new Date()
+  let monthStart=new Date(now.getFullYear(),now.getMonth(),1)
+  let monthEnd=new Date(now.getFullYear(),now.getMonth()+1,0)
+  let current = new Date(monthStart)
+  
+  let weeks=[]
+  while(current <= monthEnd){
+    let weekDays=[]
+    for(let i=0;i<7;i++){
+      if(current > monthEnd) break
+      let dayName=current.toLocaleDateString('en-US',{weekday:'long'})
+      if(["Monday","Tuesday","Wednesday","Thursday","Friday"].includes(dayName)){
+        weekDays.push({date:new Date(current),day:dayName})
+      }
+      current.setDate(current.getDate()+1)
+    }
+    if(weekDays.length>0) weeks.push(weekDays)
+  }
+  
+  weeks.forEach((week,i)=>{
+    let html="<h3>Week "+(i+1)+"</h3><table><thead><tr><th>Teacher</th>"
+    week.forEach(d=>{html+="<th>"+d.day+"</th>"})
+    html+="</tr></thead><tbody>"
+    teachers.forEach(t=>{
+      html+="<tr><td>"+t+"</td>"
+      week.forEach(d=>{
+        let rec=attendance.find(a=>a.name===t && a.day===d.day)
+        let cls,text
+        if(rec){cls=rec.status.toLowerCase().replace(' ',''); text=rec.status}
+        else{cls="absent"; text="Absent"}
+        html+='<td><span class="badge '+cls+'">'+text+'</span></td>'
+      })
+      html+="</tr>"
+    })
+    html+="</tbody></table>"
+    container.innerHTML+=html
+  })
+}
+
+/* DOWNLOAD CSV */
+function downloadCSV(){
+  let csv="Teacher,Day,Status\n"
+  attendance.forEach(a=>{csv+=`${a.name},${a.day},${a.status}\n`})
+  let blob=new Blob([csv],{type:"text/csv"})
+  let link=document.createElement("a")
+  link.href=URL.createObjectURL(blob)
+  link.download="attendance.csv"
+  link.click()
+}
+
+/* WEEKLY CHART */
+function renderChart(){
+  let days=["Monday","Tuesday","Wednesday","Thursday","Friday"]
+  let late=[],onTime=[],early=[]
+  days.forEach(d=>{
+    late.push(attendance.filter(a=>a.day===d && a.status==="Late").length)
+    onTime.push(attendance.filter(a=>a.day===d && a.status==="On Time").length)
+    early.push(attendance.filter(a=>a.day===d && a.status==="Early").length)
+  })
+  new Chart(document.getElementById('weeklyChart'),{
+    type:'bar',
+    data:{labels:days,datasets:[{label:'Late',data:late,backgroundColor:'#ff4d4d'},{label:'On Time',data:onTime,backgroundColor:'#00c3ff'},{label:'Early',data:early,backgroundColor:'#00ff9d'}]},
+    options:{responsive:true,plugins:{legend:{position:'top'}}}
+  })
+}
+</script>
+</body>
+</html>
